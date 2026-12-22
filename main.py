@@ -1,44 +1,58 @@
-import os, time, requests, threading
-from datetime import datetime
-import pytz
+import os, requests, time, threading, pytz
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 TOKEN = os.getenv("TOKEN")
-BASE = f"https://api.telegram.org/bot{TOKEN}"
 CHAT_ID = os.getenv("CHAT_ID", "")
+BASE = f"https://api.telegram.org/bot{TOKEN}"
 
-def send(chat_id, text):
-    try: requests.post(f"{BASE}/sendMessage", data={"chat_id": chat_id, "text": text})
-    except Exception as e: print(e)
+def send(cid, texto):
+    try: requests.post(f"{BASE}/sendMessage", json={"chat_id": cid, "text": texto})
+    except: pass
 
 def calcular_senal():
-    url = "https://query1.finance.yahoo.com/v8/finance/chart/EURUSD=X?interval=5m&range=1d"
-    data = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}).json()
-    r = data["chart"]["result"][0]
-    tz_ny = pytz.timezone("America/New_York")
-    orb_h, orb_l = [], []
-    for i, ts in enumerate(r["timestamp"]):
-        dt = datetime.fromtimestamp(ts, tz_ny)
-        if dt.hour == 9 and 30 <= dt.minute < 60:
-            if r["indicators"]["quote"][0]["high"][i] is not None:
-                orb_h.append(r["indicators"]["quote"][0]["high"][i])
-                orb_l.append(r["indicators"]["quote"][0]["low"][i])
-    if not orb_h: return "🔴 HOY NO TE METAS"
-    alto = max(orb_h); bajo = min(orb_l)
-    rango_pips = (alto - bajo) * 10000
-    if rango_pips < 8 or rango_pips > 35:
-        return f"🔴 HOY NO TE METAS\nRango feo: {rango_pips:.1f} pips"
-    ultimo = r["indicators"]["quote"][0]["close"][-1]
-    if ultimo >= alto:
-        e = alto + 0.0002; sl = bajo; tp = e + (e - sl)*2
-        return f"🟢 HOY SÍ - COMPRA\nEntra en: {e:.5f}\nSL en: {sl:.5f}\nTP en: {tp:.5f}"
-    elif ultimo <= bajo:
-        e = bajo - 0.0002; sl = alto; tp = e - (sl - e)*2
-        return f"🔴 HOY SÍ - VENTA\nEntra en: {e:.5f}\nSL en: {sl:.5f}\nTP en: {tp:.5f}"
-    else:
-        e_c = alto + 0.0002; s_c = bajo; t_c = e_c + (e_c - s_c)*2
-        e_v = bajo - 0.0002; s_v = alto; t_v = e_v - (s_v - e_v)*2
-        return f"🟢 HOY SÍ, ESPERA ROMPIMIENTO\nCOMPRA en {e_c:.5f}\nSL {s_c:.5f} | TP {t_c:.5f}\nVENTA en {e_v:.5f}\nSL {s_v:.5f} | TP {t_v:.5f}"
+    try:
+        url = "https://query1.finance.yahoo.com/v8/finance/chart/EURUSD=X?interval=5m&range=2d"
+        headers = {"User-Agent": "Mozilla/5.0"}
+        d = requests.get(url, headers=headers, timeout=15).json()
+        r = d["chart"]["result"][0]
+        ts = r["timestamp"]
+        q = r["indicators"]["quote"][0]
+        highs = q["high"]; lows = q["low"]; closes = q["close"]
+        tz_rd = pytz.timezone("America/Santo_Domingo")
+        # Buscar velas de 10 a 11 de hoy
+        hoy = datetime.now(tz_rd).date()
+        rango_high = None; rango_low = None
+        for i, t in enumerate(ts):
+            if highs[i] is None: continue
+            dt = datetime.fromtimestamp(t, tz_rd)
+            if dt.date() == hoy and dt.hour == 10:
+                if rango_high is None: rango_high = highs[i]; rango_low = lows[i]
+                else:
+                    rango_high = max(rango_high, highs[i])
+                    rango_low = min(rango_low, lows[i])
+        if rango_high is None:
+            return "🔴 HOY NO TE METAS\nTodavia no hay rango"
+        rango_pips = (rango_high - rango_low) * 10000
+        if rango_pips < 10:
+            return f"🔴 HOY NO TE METAS\nRango feo: {rango_pips:.1f} pips\nQuédate tranquilo, no entres."
+        # Precio actual
+        precio = closes[-1]
+        if precio > rango_high:
+            entrada = rango_high
+            sl = rango_low
+            tp = entrada + (entrada - sl) * 2
+            return f"🟢 HOY SÍ, MÉTETE - COMPRA\n\nEntra en: {entrada:.5f}\nSL en: {sl:.5f}\nTP en: {tp:.5f}"
+        elif precio < rango_low:
+            entrada = rango_low
+            sl = rango_high
+            tp = entrada - (sl - entrada) * 2
+            return f"🔴 HOY SÍ, MÉTETE - VENTA\n\nEntra en: {entrada:.5f}\nSL en: {sl:.5f}\nTP en: {tp:.5f}"
+        else:
+            return f"🟡 ESPERA ROMPIMIENTO\nRango: {rango_low:.5f} - {rango_high:.5f}\nRango: {rango_pips:.1f} pips"
+    except Exception as e:
+        return f"Error: {e}"
+
 def escuchar_comandos():
     offset = 0
     while True:
@@ -70,7 +84,7 @@ ya_mando = None
 while True:
     tz_rd = pytz.timezone("America/Santo_Domingo")
     ahora = datetime.now(tz_rd)
-    if ahora.hour == 11 and ahora.minute == 0 and ya_mando != ahora.date():
+    if ahora.hour == 10 and ahora.minute == 55
         try: send(CHAT_ID, calcular_senal())
         except Exception as e: print(e)
         ya_mando = ahora.date()
