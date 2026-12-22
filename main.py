@@ -84,7 +84,7 @@ ya_mando = None
 while True:
     tz_rd = pytz.timezone("America/Santo_Domingo")
     ahora = datetime.now(tz_rd)
-    if ahora.hour == 10 and ahora.minute == 55
+    schedule.every().day.at("19:10").do(job_diaria)
         try: send(CHAT_ID, calcular_senal())
         except Exception as e: print(e)
         ya_mando = ahora.date()
