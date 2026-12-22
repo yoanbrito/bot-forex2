@@ -81,11 +81,15 @@ threading.Thread(target=escuchar_comandos, daemon=True).start()
 
 print("Bot listo con Entrada, SL y TP")
 ya_mando = None
+
+def job_diaria():
+    try:
+        send(CHAT_ID, calcular_senal())
+    except Exception as e:
+        print(e)
+
+schedule.every().day.at("23:40").do(job_diaria)
+
 while True:
-    tz_rd = pytz.timezone("America/Santo_Domingo")
-    ahora = datetime.now(tz_rd)
-    schedule.every().day.at("23:40").do(job_diaria)
-        try: send(CHAT_ID, calcular_senal())
-        except Exception as e: print(e)
-        ya_mando = ahora.date()
+    schedule.run_pending()
     time.sleep(30)
