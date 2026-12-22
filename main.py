@@ -1,4 +1,4 @@
-import os, requests, time, threading, pytz
+import os, requests, time, threading, schedule, pytz
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -7,12 +7,12 @@ CHAT_ID = os.getenv("CHAT_ID", "")
 BASE = f"https://api.telegram.org/bot{TOKEN}"
 
 def send(cid, texto):
-    try: requests.post(f"{BASE}/sendMessage", json={"chat_id": cid, "text": texto})
+    try: requests.post(f"{BASE}/sendMessage", json={"chat_id": cid, "text": texto}, timeout=10)
     except: pass
 
 def calcular_senal():
     try:
-        url = "https://query1.finance.yahoo.com/v8/finance/chart/EURUSD=X?interval=5m&range=2d"
+        url = "https://query1.finance.yahoo.com/v8/finance/chart/EURUSD=X?range=5d&interval=1h"
         headers = {"User-Agent": "Mozilla/5.0"}
         d = requests.get(url, headers=headers, timeout=15).json()
         r = d["chart"]["result"][0]
@@ -20,36 +20,37 @@ def calcular_senal():
         q = r["indicators"]["quote"][0]
         highs = q["high"]; lows = q["low"]; closes = q["close"]
         tz_rd = pytz.timezone("America/Santo_Domingo")
-        # Buscar velas de 10 a 11 de hoy
+        # Buscar velas de 10 a 11 de la mañana RD - rango CRT
         hoy = datetime.now(tz_rd).date()
         rango_high = None; rango_low = None
         for i, t in enumerate(ts):
             if highs[i] is None: continue
-            dt = datetime.fromtimestamp(t, tz_rd)
+            dt = datetime.fromtimestamp(t, tz=pytz.utc).astimezone(tz_rd)
             if dt.date() == hoy and dt.hour == 10:
-                if rango_high is None: rango_high = highs[i]; rango_low = lows[i]
+                if rango_high is None:
+                    rango_high = highs[i]; rango_low = lows[i]
                 else:
                     rango_high = max(rango_high, highs[i])
                     rango_low = min(rango_low, lows[i])
         if rango_high is None:
-            return "🔴 HOY NO TE METAS\nTodavia no hay rango"
+            return "🔴 HOY NO TE METAS, AUN NO HAY RANGO"
         rango_pips = (rango_high - rango_low) * 10000
         if rango_pips < 10:
-            return f"🔴 HOY NO TE METAS\nRango feo: {rango_pips:.1f} pips\nQuédate tranquilo, no entres."
+            return f"🔴 HOY NO TE METAS, RANGO MUY PEQUEÑO: {rango_pips:.1f} pips"
         # Precio actual
         precio = closes[-1]
         if precio > rango_high:
             entrada = rango_high
             sl = rango_low
-            tp = entrada + (entrada - sl) * 2
-            return f"🟢 HOY SÍ, MÉTETE - COMPRA\n\nEntra en: {entrada:.5f}\nSL en: {sl:.5f}\nTP en: {tp:.5f}"
+            tp = entrada + (entrada - sl)
+            return f"🟢 HOY SÍ, MÉTETE EN COMPRA\nEntrada: {entrada:.5f}\nSL: {sl:.5f}\nTP: {tp:.5f}"
         elif precio < rango_low:
             entrada = rango_low
             sl = rango_high
-            tp = entrada - (sl - entrada) * 2
-            return f"🔴 HOY SÍ, MÉTETE - VENTA\n\nEntra en: {entrada:.5f}\nSL en: {sl:.5f}\nTP en: {tp:.5f}"
+            tp = entrada - (sl - entrada)
+            return f"🔴 HOY SÍ, MÉTETE EN VENTA\nEntrada: {entrada:.5f}\nSL: {sl:.5f}\nTP: {tp:.5f}"
         else:
-            return f"🟡 ESPERA ROMPIMIENTO\nRango: {rango_low:.5f} - {rango_high:.5f}\nRango: {rango_pips:.1f} pips"
+            return f"🟡 ESPERA ROMPIMIENTO\nPrecio: {precio:.5f}\nRango High: {rango_high:.5f}\nRango Low: {rango_low:.5f}"
     except Exception as e:
         return f"Error: {e}"
 
@@ -57,15 +58,15 @@ def escuchar_comandos():
     offset = 0
     while True:
         try:
-            resp = requests.get(f"{BASE}/getUpdates", params={"timeout": 20, "offset": offset}).json()
+            resp = requests.get(f"{BASE}/getUpdates", params={"offset": offset, "timeout": 30}, timeout=35).json()
             for u in resp.get("result", []):
                 offset = u["update_id"] + 1
                 msg = u.get("message", {})
                 texto = msg.get("text", "")
                 cid = msg.get("chat", {}).get("id")
-                if texto in ["/start", "/senales", "/orb"]:
+                if texto in ["/start", "dame señal", "Dame señal"]:
                     if texto == "/start":
-                        send(cid, "🤖 Bot encendido\n/senales para ver señal")
+                        send(cid, "🤖 Bot listo con Entrada, SL y TP. Te mandare la señal solo a las 20:20.")
                     else:
                         send(cid, calcular_senal())
         except Exception as e: print(e)
@@ -76,6 +77,7 @@ def keep_alive():
         def do_GET(self): self.send_response(200); self.end_headers(); self.wfile.write(b"OK")
         def log_message(self, *a): pass
     HTTPServer(("0.0.0.0", 10000), H).serve_forever()
+
 threading.Thread(target=keep_alive, daemon=True).start()
 threading.Thread(target=escuchar_comandos, daemon=True).start()
 
@@ -88,7 +90,8 @@ def job_diaria():
     except Exception as e:
         print(e)
 
-schedule.every().day.at("23:40").do(job_diaria)
+# 00:20 UTC = 20:20 en RD
+schedule.every().day.at("00:20").do(job_diaria)
 
 while True:
     schedule.run_pending()
