@@ -39,3 +39,39 @@ def calcular_senal():
         e_c = alto + 0.0002; s_c = bajo; t_c = e_c + (e_c - s_c)*2
         e_v = bajo - 0.0002; s_v = alto; t_v = e_v - (s_v - e_v)*2
         return f"🟢 HOY SÍ, ESPERA ROMPIMIENTO\nCOMPRA en {e_c:.5f}\nSL {s_c:.5f} | TP {t_c:.5f}\nVENTA en {e_v:.5f}\nSL {s_v:.5f} | TP {t_v:.5f}"
+def escuchar_comandos():
+    offset = 0
+    while True:
+        try:
+            resp = requests.get(f"{BASE}/getUpdates", params={"timeout": 20, "offset": offset}).json()
+            for u in resp.get("result", []):
+                offset = u["update_id"] + 1
+                msg = u.get("message", {})
+                texto = msg.get("text", "")
+                cid = msg.get("chat", {}).get("id")
+                if texto in ["/start", "/senales", "/orb"]:
+                    if texto == "/start":
+                        send(cid, "🤖 Bot encendido\n/senales para ver señal")
+                    else:
+                        send(cid, calcular_senal())
+        except Exception as e: print(e)
+        time.sleep(2)
+
+def keep_alive():
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self): self.send_response(200); self.end_headers(); self.wfile.write(b"OK")
+        def log_message(self, *a): pass
+    HTTPServer(("0.0.0.0", 10000), H).serve_forever()
+threading.Thread(target=keep_alive, daemon=True).start()
+threading.Thread(target=escuchar_comandos, daemon=True).start()
+
+print("Bot listo con Entrada, SL y TP")
+ya_mando = None
+while True:
+    tz_rd = pytz.timezone("America/Santo_Domingo")
+    ahora = datetime.now(tz_rd)
+    if ahora.hour == 11 and ahora.minute == 0 and ya_mando != ahora.date():
+        try: send(CHAT_ID, calcular_senal())
+        except Exception as e: print(e)
+        ya_mando = ahora.date()
+    time.sleep(30)
