@@ -1,5 +1,5 @@
-import os, requests, time, threading, schedule, pytz
-from datetime import datetime, timedelta
+import os, requests, time, threading, pytz
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 TOKEN = os.getenv("TOKEN")
@@ -90,9 +90,10 @@ def job_diaria():
     except Exception as e:
         print(e)
 
-# 00:20 UTC = 20:20 en RD
-schedule.every().day.at("00:20").do(job_diaria)
-
+ya_mando = None
 while True:
-    schedule.run_pending()
+    ahora_utc = datetime.now(timezone.utc)
+    if ahora_utc.hour == 0 and ahora_utc.minute == 20 and ya_mando != ahora_utc.date():
+        job_diaria()
+        ya_mando = ahora_utc.date()
     time.sleep(30)
